@@ -1,4 +1,4 @@
-import type { AppData, BoxNumber, ClozeInfo, Deck, Flashcard, Session, SessionResult, Settings } from '../types';
+import type { AppData, BoxNumber, ClozeInfo, Deck, Flashcard, Schedule, Session, SessionResult, Settings } from '../types';
 import { dropCardsFromSession } from './session';
 import { normalizeName } from './validation';
 
@@ -55,29 +55,35 @@ export function parseCard(v: unknown): Flashcard | null {
   return { id, deckId, question, answer, box, nextReviewAt, cloze };
 }
 
+function parseSchedule(v: unknown): Schedule | null {
+  if (!isRecord(v)) return null;
+  const { box, nextReviewAt } = v;
+  if (!isBox(box) || !isTime(nextReviewAt)) return null;
+  return { box, nextReviewAt };
+}
+
 function parseResult(v: unknown): SessionResult | null {
   if (!isRecord(v)) return null;
-  const { cardId, correct, timedOut, boxBefore, boxAfter, reviewBefore, reviewAfter } = v;
-  if (
-    typeof cardId !== 'string' || typeof correct !== 'boolean' || typeof timedOut !== 'boolean' ||
-    !isBox(boxBefore) || !isBox(boxAfter) || !isTime(reviewBefore) || !isTime(reviewAfter)
-  ) {
+  const { cardId, correct, timedOut } = v;
+  const before = parseSchedule(v.before);
+  const after = parseSchedule(v.after);
+  if (typeof cardId !== 'string' || typeof correct !== 'boolean' || typeof timedOut !== 'boolean' || !before || !after) {
     return null;
   }
-  return { cardId, correct, timedOut, boxBefore, boxAfter, reviewBefore, reviewAfter };
+  return { cardId, correct, timedOut, before, after };
 }
 
 function parseSession(v: unknown): Session | null {
   if (!isRecord(v)) return null;
-  const { deckId, cardIds, index, timed, startedAt, endedAt, results } = v;
+  const { deckId, queue, position, timed, startedAt, endedAt, results } = v;
   if (
-    typeof deckId !== 'string' || !Array.isArray(cardIds) || typeof index !== 'number' || !Number.isInteger(index) || index < 0 ||
+    typeof deckId !== 'string' || !Array.isArray(queue) || typeof position !== 'number' || !Number.isInteger(position) || position < 0 ||
     typeof timed !== 'boolean' || !isTime(startedAt) || !(endedAt === null || isTime(endedAt)) || !Array.isArray(results)
   ) {
     return null;
   }
   const ids: string[] = [];
-  for (const id of cardIds) {
+  for (const id of queue) {
     if (typeof id !== 'string') return null;
     ids.push(id);
   }
@@ -87,7 +93,7 @@ function parseSession(v: unknown): Session | null {
     if (!p) return null;
     parsedResults.push(p);
   }
-  return { deckId, cardIds: ids, index: Math.min(index, ids.length), timed, startedAt, endedAt, results: parsedResults };
+  return { deckId, queue: ids, position: Math.min(position, ids.length), timed, startedAt, endedAt, results: parsedResults };
 }
 
 function parseSettings(v: unknown): Settings {
@@ -129,7 +135,7 @@ export function parseStoredData(raw: unknown): StoredParse {
   if (session && !decks.some((d) => d.id === session?.deckId)) session = null;
   if (session) {
     const existing = new Set(cards.map((c) => c.id));
-    session = dropCardsFromSession(session, new Set(session.cardIds.filter((id) => !existing.has(id))));
+    session = dropCardsFromSession(session, new Set(session.queue.filter((id) => !existing.has(id))));
   }
   return { data: { decks, cards, session, settings: parseSettings(raw.settings) }, problems };
 }

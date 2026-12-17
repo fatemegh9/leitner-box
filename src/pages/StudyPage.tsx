@@ -15,7 +15,7 @@ export function StudyPage() {
   const deck = state.decks.find((d) => d.id === deckId);
   const session = state.session;
   const ownSession = session !== null && session.deckId === deckId ? session : null;
-  const overdue = ownSession !== null && ownSession.endedAt === null && ownSession.index >= ownSession.cardIds.length;
+  const overdue = ownSession !== null && ownSession.endedAt === null && ownSession.position >= ownSession.queue.length;
 
   useEffect(() => {
     if (overdue) dispatch({ type: 'session/finish', now: Date.now() });
@@ -27,9 +27,9 @@ export function StudyPage() {
     if (ownSession.endedAt !== null) {
       return <SessionSummary session={ownSession} onClose={() => { dispatch({ type: 'session/close' }); navigate(`/decks/${deck.id}`); }} />;
     }
-    const card = state.cards.find((c) => c.id === ownSession.cardIds[ownSession.index]);
+    const card = state.cards.find((c) => c.id === ownSession.queue[ownSession.position]);
     if (!card) return null;
-    return <SessionView key={`${ownSession.index}:${card.id}`} session={ownSession} card={card} />;
+    return <SessionView key={`${ownSession.position}:${card.id}`} session={ownSession} card={card} />;
   }
 
   const now = Date.now();

@@ -14,14 +14,14 @@ export function nextReviewTime(cards: Flashcard[], deckId: string, now: number):
 }
 
 export function createSession(deckId: string, queue: Flashcard[], timed: boolean, now: number): Session {
-  return { deckId, cardIds: queue.map((c) => c.id), index: 0, timed, startedAt: now, endedAt: null, results: [] };
+  return { deckId, queue: queue.map((c) => c.id), position: 0, timed, startedAt: now, endedAt: null, results: [] };
 }
 
 /** Removes cards (deleted elsewhere) from a running session and keeps the position consistent. */
 export function dropCardsFromSession(session: Session | null, ids: Set<string>): Session | null {
   if (!session || ids.size === 0) return session;
-  const index = session.cardIds.slice(0, session.index).filter((id) => !ids.has(id)).length;
-  return { ...session, cardIds: session.cardIds.filter((id) => !ids.has(id)), index };
+  const position = session.queue.slice(0, session.position).filter((id) => !ids.has(id)).length;
+  return { ...session, queue: session.queue.filter((id) => !ids.has(id)), position };
 }
 
 interface Step {
@@ -42,7 +42,7 @@ export function applyAnswer(
   now: number,
   unit: IntervalUnit,
 ): Step | null {
-  if (session.endedAt !== null || session.cardIds[session.index] !== cardId) return null;
+  if (session.endedAt !== null || session.queue[session.position] !== cardId) return null;
   const card = cards.find((c) => c.id === cardId);
   if (!card) return null;
   const updated = review(card, correct, now, unit);
@@ -50,19 +50,17 @@ export function applyAnswer(
     cardId,
     correct,
     timedOut,
-    boxBefore: card.box,
-    boxAfter: updated.box,
-    reviewBefore: card.nextReviewAt,
-    reviewAfter: updated.nextReviewAt,
+    before: { box: card.box, nextReviewAt: card.nextReviewAt },
+    after: { box: updated.box, nextReviewAt: updated.nextReviewAt },
   };
   return advance(session, replaceCard(cards, updated), result, now);
 }
 
 function advance(session: Session, cards: Flashcard[], result: SessionResult, now: number): Step {
-  const index = session.index + 1;
-  const ended = index >= session.cardIds.length;
+  const position = session.position + 1;
+  const ended = position >= session.queue.length;
   return {
-    session: { ...session, index, results: [...session.results, result], endedAt: ended ? now : null },
+    session: { ...session, position, results: [...session.results, result], endedAt: ended ? now : null },
     cards,
   };
 }
@@ -70,22 +68,22 @@ function advance(session: Session, cards: Flashcard[], result: SessionResult, no
 export function undoAnswer(session: Session, cards: Flashcard[]): (Step & { undone: SessionResult }) | null {
   if (session.timed || session.endedAt !== null) return null;
   const last = session.results[session.results.length - 1];
-  if (!last || session.cardIds[session.index - 1] !== last.cardId) return null;
+  if (!last || session.queue[session.position - 1] !== last.cardId) return null;
   const card = cards.find((c) => c.id === last.cardId);
   if (!card) return null;
-  const restored: Flashcard = { ...card, box: last.boxBefore, nextReviewAt: last.reviewBefore };
+  const restored: Flashcard = { ...card, ...last.before };
   return {
-    session: { ...session, index: session.index - 1, results: session.results.slice(0, -1) },
+    session: { ...session, position: session.position - 1, results: session.results.slice(0, -1) },
     cards: replaceCard(cards, restored),
     undone: last,
   };
 }
 
 export function redoAnswer(session: Session, cards: Flashcard[], result: SessionResult, now: number): Step | null {
-  if (session.timed || session.endedAt !== null || session.cardIds[session.index] !== result.cardId) return null;
+  if (session.timed || session.endedAt !== null || session.queue[session.position] !== result.cardId) return null;
   const card = cards.find((c) => c.id === result.cardId);
   if (!card) return null;
-  const updated: Flashcard = { ...card, box: result.boxAfter, nextReviewAt: result.reviewAfter };
+  const updated: Flashcard = { ...card, ...result.after };
   return advance(session, replaceCard(cards, updated), result, now);
 }
 
@@ -104,13 +102,13 @@ export function summarize(session: Session, now: number): Summary {
   const r = session.results;
   const correct = r.filter((x) => x.correct).length;
   return {
-    total: session.cardIds.length,
+    total: session.queue.length,
     correct,
     wrong: r.length - correct,
-    unanswered: Math.max(0, session.cardIds.length - r.length),
+    unanswered: Math.max(0, session.queue.length - r.length),
     percent: r.length === 0 ? 0 : Math.round((correct / r.length) * 100),
     durationMs: (session.endedAt ?? now) - session.startedAt,
-    changedBox: r.filter((x) => x.boxBefore !== x.boxAfter).length,
+    changedBox: r.filter((x) => x.before.box !== x.after.box).length,
     timedOut: r.filter((x) => x.timedOut).length,
   };
 }

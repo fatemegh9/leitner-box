@@ -48,7 +48,7 @@ export function SessionView({ session, card }: Props) {
   return (
     <div className="study stack">
       <div className="progress">
-        <span>کارت {fa(session.index + 1)} از {fa(session.cardIds.length)}</span>
+        <span>کارت {fa(session.position + 1)} از {fa(session.queue.length)}</span>
         <span className="ok-text">درست: {fa(correct)}</span>
         <span className="error-text">غلط: {fa(wrong)}</span>
         {timed && <span className={warning ? 'timer warning' : 'timer'}>{fa(Math.ceil(remaining / 1000))} ثانیه</span>}
